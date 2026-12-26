@@ -22,6 +22,8 @@ jobs:
           persist-credentials: false
       - name: Check static files
         run: python3 scripts/check_site.py
+      - name: Check motion behavior
+        run: node scripts/test_motion.mjs
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
