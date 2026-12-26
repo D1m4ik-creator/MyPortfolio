@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const code = readFileSync(new URL("../dist/motion.js", import.meta.url), "utf8");
+const code = readFileSync(new URL("../dist/motion-v2.js", import.meta.url), "utf8");
 
 function setup(reduced = false) {
   const values = new Map(), classes = new Set(), pending = new Map();
