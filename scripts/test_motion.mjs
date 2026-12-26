@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const code = readFileSync(new URL("../dist/motion-v2.js", import.meta.url), "utf8");
+const code = readFileSync(new URL("../dist/motion-v4.js", import.meta.url), "utf8");
 
 function setup(reduced = false) {
   const values = new Map(), classes = new Set(), pending = new Map();
@@ -87,3 +87,61 @@ assert.equal(reduced.pending.size, 0);
 reduced.scroll(300);
 assert.equal(reduced.pending.size, 0);
 console.log("Motion checks passed: scroll coalescing, toggle, reduced-motion preference");
+
+function setupExposure() {
+  const events = {}, classes = new Set(), observers = [];
+  const root = {scrollHeight: 3000, style: {setProperty() {}}, classList: {
+    toggle: (name, state) => state ? classes.add(name) : classes.delete(name)
+  }};
+  function target(loop) {
+    const state = new Set();
+    return {
+      state,
+      hasAttribute: (name) => name === "data-loop" && loop,
+      classList: {toggle: (name, active) => active ? state.add(name) : state.delete(name)}
+    };
+  }
+  const loop = target(true), reveal = target(false);
+  class FakeObserver {
+    constructor(callback, options) {this.callback = callback; this.options = options; this.targets = new Set(); observers.push(this);}
+    observe(el) {this.targets.add(el);}
+    unobserve(el) {this.targets.delete(el);}
+    report(el, ratio) {this.callback([{target: el, isIntersecting: ratio > 0, intersectionRatio: ratio}]);}
+  }
+  const pref = {matches: false, addEventListener(event, listener) {events.preference = listener;}};
+  const document = {
+    hidden: false, documentElement: root,
+    querySelectorAll: (selector) => selector === "[data-loop]" ? [loop] : selector === "[data-reveal]" ? [reveal] : [],
+    querySelector: (selector) => selector === ".masthead" ? {getBoundingClientRect: () => ({height: 68})} : null,
+    addEventListener: (event, listener) => events[event] = listener
+  };
+  const window = {
+    matchMedia: () => pref, innerHeight: 800, scrollY: 0,
+    IntersectionObserver: FakeObserver, addEventListener() {}
+  };
+  vm.runInNewContext(code, {document, window, IntersectionObserver: FakeObserver, requestAnimationFrame: () => 1, cancelAnimationFrame() {}});
+  const visibility = observers.find(item => Array.isArray(item.options.threshold));
+  assert(visibility.targets.has(loop));
+  assert(visibility.targets.has(reveal));
+  assert(classes.has("loop-enabled") && classes.has("reveal-enabled"));
+  visibility.report(loop,.35);
+  assert(loop.state.has("loop-visible"));
+  visibility.report(loop,.02);
+  assert(!loop.state.has("loop-visible"));
+  visibility.report(loop,0);
+  assert(!loop.state.has("loop-visible"));
+  visibility.report(reveal,.5);
+  assert(reveal.state.has("did-enter"));
+  assert(!visibility.targets.has(reveal), "entry transitions run only once");
+  document.hidden = true;
+  events.visibilitychange();
+  assert(classes.has("page-hidden"), "background tabs pause looping animations");
+  document.hidden = false;
+  events.visibilitychange();
+  assert(!classes.has("page-hidden"));
+  pref.matches = true;
+  events.preference();
+  assert(!classes.has("motion-enabled"), "OS reduced-motion disables loops and reveals");
+}
+setupExposure();
+console.log("Exposure checks passed: offscreen pause, background pause, reveal once");
